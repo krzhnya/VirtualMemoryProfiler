@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/MemoryStressTest/MemoryStressTest.csproj" />
+    <Project Path="src/SampleDataProcessor/SampleDataProcessor.csproj" />
     <Project Path="src/VirtualMemoryProfiler/VirtualMemoryProfiler.csproj" />
   </Folder>
 </Solution>

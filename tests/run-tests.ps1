@@ -132,9 +132,19 @@ Add-Check $s 'Завершение быстрее 10 с' ($r.Elapsed -lt 10) ('{
 # ---------------------------------------------------------------- S2
 $s = New-Scenario 'S2' 'Базовый прогон: 64 МиБ, 2 потока, 3 с, CSV'
 $csv = Join-Path $OutDir 'basic.csv'
+$summaryCsv = Join-Path $OutDir 'basic.summary.csv'
+$chartSvg = Join-Path $OutDir 'basic.svg'
 Remove-Item $csv -ErrorAction SilentlyContinue
+Remove-Item $summaryCsv -ErrorAction SilentlyContinue
+Remove-Item $chartSvg -ErrorAction SilentlyContinue
 $r = Invoke-Profiler @($prof, $target, '--mb', '64', '--duration', '3', '--threads', '2', '--interval-ms', '500', '--output', $csv) -TimeoutSec 30
 $samples = Load-Samples $csv
+$runSummary = if (Test-Path $summaryCsv) { Import-Csv $summaryCsv | Select-Object -First 1 } else { $null }
+$runSummaryOk = $null -ne $runSummary -and
+    [double]::Parse($runSummary.elapsed_seconds, $Inv) -ge 2.5 -and
+    [double]::Parse($runSummary.elapsed_seconds, $Inv) -le 10 -and
+    [int]$runSummary.exit_code -eq 0 -and
+    [int]$runSummary.sample_count -eq $samples.Count
 $expectedColumns = @('timestamp_utc', 'working_set_bytes', 'private_bytes', 'virtual_bytes', 'peak_working_set_bytes', 'page_faults_total', 'pagefile_bytes', 'peak_pagefile_bytes', 'available_physical_bytes', 'commit_total_bytes', 'commit_limit_bytes', 'memory_load_percent', 'threads', 'faults_per_sec')
 $columnsOk = $false
 if ($samples.Count -gt 0) {
@@ -176,6 +186,9 @@ $columnsDetail = ''
 if (-not $columnsOk -and $samples.Count -gt 0) { $columnsDetail = ($samples[0].PSObject.Properties.Name -join ',') }
 Add-Check $s 'Код возврата 0' ($r.ExitCode -eq 0) "exit=$($r.ExitCode)"
 Add-Check $s 'CSV создан' (Test-Path $csv) $csv
+Add-Check $s 'Итоговый CSV с временем выполнения создан' (Test-Path $summaryCsv) $summaryCsv
+Add-Check $s 'График Working Set/Private создан' (Test-Path $chartSvg) $chartSvg
+Add-Check $s 'Время, код завершения и число замеров записаны корректно' $runSummaryOk $(if ($runSummary) { "duration=$($runSummary.elapsed_seconds)s exit=$($runSummary.exit_code) samples=$($runSummary.sample_count)" } else { 'summary missing' })
 Add-Check $s 'Заголовок CSV совпадает с ожидаемым' $columnsOk $columnsDetail
 Add-Check $s 'Не менее 3 замеров за 3 с при интервале 500 мс' ($samples.Count -ge 3) "samples=$($samples.Count)"
 Add-Check $s 'Все значения памяти положительны, потоков >= 1' $numericOk ''

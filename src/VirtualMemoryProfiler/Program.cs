@@ -45,6 +45,7 @@ foreach (var arg in targetArgs) start.ArgumentList.Add(arg);
 using var process = new Process { StartInfo = start };
 try
 {
+    var runWatch = Stopwatch.StartNew();
     if (!process.Start()) throw new InvalidOperationException("Не удалось запустить тестовую программу.");
 
     // Вывод тестовой программы читаем параллельно, чтобы не переполнить буфер и не смешивать его с таблицей.
@@ -133,8 +134,29 @@ try
         await Task.Delay(interval);
     }
 
+    process.WaitForExit();
+    runWatch.Stop();
     string report = await targetOut;
     string errors = await targetErr;
+    double runSeconds = runWatch.Elapsed.TotalSeconds;
+    string runSecondsText = runSeconds.ToString("F3", CultureInfo.InvariantCulture);
+
+    Console.WriteLine($"Время выполнения тестовой программы: {runSecondsText} с.");
+    if (output != null)
+    {
+        string summaryPath = Path.ChangeExtension(output, ".summary.csv");
+        string summary = "target,elapsed_seconds,exit_code,sample_count" + Environment.NewLine +
+                         $"{CsvEscape(args[0])},{runSecondsText},{process.ExitCode},{sampleCount}" + Environment.NewLine;
+        File.WriteAllText(summaryPath, summary, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        Console.WriteLine($"Итог по запуску сохранён: {Path.GetFullPath(summaryPath)}");
+
+        if (sampleCount > 0)
+        {
+            string chartPath = Path.ChangeExtension(output, ".svg");
+            MemoryChartWriter.Write(chartPath, history);
+            Console.WriteLine($"График памяти сохранён: {Path.GetFullPath(chartPath)}");
+        }
+    }
 
     Console.WriteLine(new string('-', lineWidth));
     if (sampleCount > 0)
@@ -180,6 +202,8 @@ catch (Exception e)
 }
 
 static double MiB(long bytes) => bytes / 1024d / 1024d;
+
+static string CsvEscape(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
 
 // Запускаем .dll тем же хостом dotnet, которым запущен сам профайлер:
 // иначе x86-профайлер попытается запустить x86-тест через 64-битный dotnet и получит несовместимость архитектур.
