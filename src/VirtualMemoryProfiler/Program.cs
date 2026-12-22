@@ -7,13 +7,17 @@ Console.OutputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Ident
 if (args.Length == 0 || args[0] == "--help")
 {
     Console.WriteLine("Профайлер виртуальной памяти");
-    Console.WriteLine("Использование: VirtualMemoryProfiler <программа.exe|программа.dll> [аргументы] [--interval-ms 1000] [--output metrics.csv]");
+    Console.WriteLine("Использование: VirtualMemoryProfiler <программа.exe|программа.dll> [аргументы] [--interval-ms 1000] [--output metrics.csv] [--vtune-memory-access]");
     Console.WriteLine("Пример: VirtualMemoryProfiler MemoryStressTest.dll --mb 256 --duration 15 --threads 2");
+    Console.WriteLine("--vtune-memory-access — запустить цель под Intel VTune Memory Access; может потребоваться подтверждение UAC.");
+    Console.WriteLine("--vtune-result-dir <путь> — папка результата VTune (по умолчанию создаётся автоматически).");
     return;
 }
 
 int interval = 1000;
 string? output = null;
+bool vtuneMemoryAccess = false;
+string? vtuneResultDirectory = null;
 var targetArgs = new List<string>();
 for (int i = 1; i < args.Length; i++)
 {
@@ -29,7 +33,33 @@ for (int i = 1; i < args.Length; i++)
         i++;
     }
     else if (args[i] == "--output" && i + 1 < args.Length) output = args[++i];
+    else if (args[i] == "--vtune-memory-access") vtuneMemoryAccess = true;
+    else if (args[i] == "--vtune-result-dir" && i + 1 < args.Length) vtuneResultDirectory = args[++i];
     else targetArgs.Add(args[i]);
+}
+
+if (vtuneMemoryAccess)
+{
+    if (output is not null)
+    {
+        Console.Error.WriteLine("Ошибка: в режиме VTune не используется --output; задайте --vtune-result-dir.");
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    string resultPath = vtuneResultDirectory
+        ?? Path.Combine(Environment.CurrentDirectory,
+            $"vtune-memory-access-{DateTime.Now:yyyyMMdd-HHmmss}");
+    try
+    {
+        Environment.ExitCode = VtuneMemoryAccessLauncher.Run(args[0], targetArgs, resultPath);
+    }
+    catch (Exception e)
+    {
+        Console.Error.WriteLine($"Ошибка запуска VTune: {e.Message}");
+        Environment.ExitCode = 1;
+    }
+    return;
 }
 
 var isDll = args[0].EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
